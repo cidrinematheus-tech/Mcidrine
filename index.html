@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#101512">
-<title>ReTreino · Monitoramento residencial</title>
+<title>Monitoramento residencial</title>
 <style>
 :root{color-scheme:dark;--bg:#101512;--panel:#19221d;--line:#2c3b32;--green:#a5f23d;--muted:#a8b5aa}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f3f6f3;font:16px/1.5 system-ui,Arial,sans-serif}
@@ -27,7 +27,7 @@ footer{font-size:12px;color:#829087;margin:20px 2px}
 <main>
   <div class="brand">Monitoramento residencial</div>
   <h1>Sua câmera, de qualquer lugar</h1>
-  <p>O computador transmite a webcam. No iPhone, entre com a mesma senha pessoal para visualizar.</p>
+  <p>Ative a webcam no computador e use a mesma senha no iPhone.</p>
 
   <section class="panel">
     <div class="tabs">
@@ -36,9 +36,8 @@ footer{font-size:12px;color:#829087;margin:20px 2px}
     </div>
 
     <div id="hostPanel">
-      <label for="hostPassword">Senha pessoal da câmera</label>
-      <input id="hostPassword" type="password" minlength="16" autocomplete="new-password" placeholder="Crie uma senha forte (16+ caracteres)">
-      <p class="note">Defina uma senha longa e exclusiva. Você usará a mesma senha no iPhone. Não é necessário copiar código do computador.</p>
+      <label for="hostPassword">Senha pessoal (mínimo 8 caracteres)</label>
+      <input id="hostPassword" type="password" minlength="8" maxlength="128" autocomplete="new-password" placeholder="Digite sua senha">
       <div class="row" style="margin-top:14px">
         <button class="primary" id="startCamera">Ativar câmera</button>
         <button class="secondary" id="stopCamera" disabled>Desativar</button>
@@ -49,7 +48,7 @@ footer{font-size:12px;color:#829087;margin:20px 2px}
 
     <div id="viewPanel" class="hidden">
       <label for="viewPassword">Sua senha pessoal</label>
-      <input id="viewPassword" type="password" autocomplete="current-password" placeholder="Digite sua senha">
+      <input id="viewPassword" type="password" minlength="8" maxlength="128" autocomplete="current-password" placeholder="Digite a mesma senha">
       <button class="primary" id="connect" style="margin-top:14px;width:100%">Acessar câmera</button>
       <video id="remoteVideo" autoplay playsinline controls></video>
       <div class="status" id="viewStatus">Digite sua senha para conectar.</div>
@@ -57,25 +56,24 @@ footer{font-size:12px;color:#829087;margin:20px 2px}
   </section>
 
   <section class="panel">
-    <strong>Como usar</strong>
+    <strong>Ordem correta de uso</strong>
     <ol>
-      <li>Abra este mesmo endereço HTTPS no computador de casa.</li>
-      <li>Na aba Computador, digite uma senha forte e clique em Ativar câmera.</li>
-      <li>Deixe o computador ligado, conectado à internet e esta página aberta.</li>
-      <li>No iPhone, abra o mesmo endereço, entre na aba iPhone e digite a mesma senha.</li>
+      <li>No computador de casa, abra esta página, digite a senha e clique em Ativar câmera.</li>
+      <li>Permita o acesso à webcam quando o navegador perguntar.</li>
+      <li>Deixe o computador ligado e esta página aberta.</li>
+      <li>No iPhone, abra o mesmo endereço, digite a mesma senha e toque em Acessar câmera.</li>
     </ol>
-    <p class="note">A senha substitui o código manual: o sistema deriva dela um identificador de conexão. A senha não é enviada ao serviço PeerJS. Use uma senha longa e exclusiva; senhas fracas podem ser adivinhadas. A transmissão de mídia usa a criptografia do WebRTC.</p>
+    <p class="note">Se não conectar, confira se a câmera aparece no vídeo do computador, se a senha é idêntica nos dois aparelhos e se ambos estão conectados à internet. Algumas redes bloqueiam conexões diretas e exigem um servidor TURN.</p>
   </section>
-  <footer>Esta página não grava nem armazena vídeo. O serviço público PeerJS é usado para sinalização; algumas redes podem exigir um servidor TURN para estabelecer a conexão. Não compartilhe a senha.</footer>
+  <footer>O GitHub Pages hospeda a interface; o computador transmite o vídeo. Esta página não grava vídeo. A senha de 8 caracteres é uma proteção limitada: prefira uma senha aleatória e não a compartilhe.</footer>
 </main>
-
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 let peer = null, cameraStream = null, activeCall = null;
 
 function status(id,msg){$(id).textContent=msg}
-function cleanUpPeer(){if(activeCall){activeCall.close();activeCall=null}if(peer){peer.destroy();peer=null}}
+function closePeer(){if(activeCall){activeCall.close();activeCall=null}if(peer){peer.destroy();peer=null}}
 function show(which){
   const host=which==='host';
   $('hostPanel').classList.toggle('hidden',!host);
@@ -83,13 +81,11 @@ function show(which){
   $('hostTab').classList.toggle('active',host);
   $('viewTab').classList.toggle('active',!host);
 }
-function validatePassword(p){
-  if(p.length<16) throw new Error('Use uma senha com pelo menos 16 caracteres.');
-  if(p.length>200) throw new Error('A senha é muito longa.');
-}
 async function peerIdFromPassword(password){
-  validatePassword(password);
-  const data=new TextEncoder().encode('webcam-residencial-v1:'+password);
+  if(password.length<8) throw new Error('A senha precisa ter pelo menos 8 caracteres.');
+  if(password.length>128) throw new Error('A senha é muito longa.');
+  if(!window.crypto?.subtle) throw new Error('O navegador não oferece criptografia segura. Abra o endereço HTTPS.');
+  const data=new TextEncoder().encode('webcam-residencial-v2:'+password);
   const digest=await crypto.subtle.digest('SHA-256',data);
   const hex=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
   return 'cam-'+hex;
@@ -99,53 +95,62 @@ $('viewTab').onclick=()=>show('view');
 
 $('startCamera').onclick=async()=>{
   try{
-    const password=$('hostPassword').value;
-    const id=await peerIdFromPassword(password);
-    cleanUpPeer();
+    const id=await peerIdFromPassword($('hostPassword').value);
+    closePeer();
     if(!navigator.mediaDevices?.getUserMedia) throw new Error('Abra o site por HTTPS em um navegador compatível.');
     cameraStream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720},frameRate:{ideal:15,max:20}},audio:false});
     $('localVideo').srcObject=cameraStream;
     peer=new Peer(id,{debug:1});
-    peer.on('open',()=>{status('hostStatus','Câmera ativa. Aguardando acesso pelo iPhone.');$('startCamera').disabled=true;$('stopCamera').disabled=false;});
+    peer.on('open',()=>{status('hostStatus','Câmera ativa. Agora acesse pelo iPhone usando a mesma senha.');$('startCamera').disabled=true;$('stopCamera').disabled=false;});
     peer.on('call',call=>{
       if(activeCall)activeCall.close();
       activeCall=call;
       call.answer(cameraStream);
       call.on('close',()=>status('hostStatus','Visualização encerrada. Aguardando nova conexão.'));
       call.on('error',e=>status('hostStatus','Falha na transmissão: '+e.message));
-      status('hostStatus','iPhone conectado: transmitindo vídeo.');
+      status('hostStatus','Dispositivo conectado: transmitindo vídeo.');
     });
-    peer.on('error',e=>status('hostStatus','Erro de conexão: '+e.type+'. Verifique a internet e tente novamente.'));
-  }catch(e){status('hostStatus','Não foi possível ativar: '+e.message);if(cameraStream){cameraStream.getTracks().forEach(t=>t.stop());cameraStream=null}}
+    peer.on('error',e=>{
+      let msg='Erro de conexão ('+e.type+').';
+      if(e.type==='unavailable-id') msg='Esta senha já está sendo usada por outra sessão. Feche a outra sessão ou escolha outra senha.';
+      status('hostStatus',msg+' Verifique a internet e tente novamente.');
+    });
+  }catch(e){
+    status('hostStatus','Não foi possível ativar: '+e.message);
+    if(cameraStream){cameraStream.getTracks().forEach(t=>t.stop());cameraStream=null}
+  }
 };
 $('stopCamera').onclick=()=>{
-  cleanUpPeer();
+  closePeer();
   if(cameraStream){cameraStream.getTracks().forEach(t=>t.stop());cameraStream=null}
   $('localVideo').srcObject=null;$('startCamera').disabled=false;$('stopCamera').disabled=true;
   status('hostStatus','Câmera desativada.');
 };
 $('connect').onclick=async()=>{
   try{
-    const password=$('viewPassword').value;
-    const id=await peerIdFromPassword(password);
-    cleanUpPeer();$('remoteVideo').srcObject=null;
+    const id=await peerIdFromPassword($('viewPassword').value);
+    closePeer();$('remoteVideo').srcObject=null;
     status('viewStatus','Procurando o computador…');
     peer=new Peer({debug:1});
     peer.on('open',()=>{
       try{
         activeCall=peer.call(id,new MediaStream());
         if(!activeCall){status('viewStatus','Não foi possível iniciar a conexão.');return}
-        activeCall.on('stream',stream=>{$('remoteVideo').srcObject=stream;status('viewStatus','Conectado. Transmissão ao vivo.');});
+        activeCall.on('stream',stream=>{
+          $('remoteVideo').srcObject=stream;
+          $('remoteVideo').play().catch(()=>{});
+          status('viewStatus','Conectado. Transmissão ao vivo.');
+        });
         activeCall.on('close',()=>status('viewStatus','A transmissão foi encerrada.'));
         activeCall.on('error',e=>status('viewStatus','Erro na transmissão: '+e.message));
-        setTimeout(()=>{if(!$('remoteVideo').srcObject)status('viewStatus','Sem resposta. Confirme se o computador está ligado, com a câmera ativa, e se a senha está correta.');},15000);
+        setTimeout(()=>{if(!$('remoteVideo').srcObject)status('viewStatus','Sem resposta. Confirme se o PC está ligado, a câmera está ativa e a senha está correta. Se persistir, a rede pode exigir TURN.');},15000);
       }catch(e){status('viewStatus','Falha ao conectar: '+e.message)}
     });
-    peer.on('error',e=>status('viewStatus','Erro de conexão: '+e.type+'. Verifique a internet.'));
+    peer.on('error',e=>status('viewStatus','Erro de conexão ('+e.type+'). Verifique a internet.'));
   }catch(e){status('viewStatus',e.message)}
 };
 window.addEventListener('beforeunload',()=>{
-  cleanUpPeer();
+  closePeer();
   if(cameraStream)cameraStream.getTracks().forEach(t=>t.stop());
 });
 </script>
