@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Monitoramento WebCam</title>
+<style>
+:root{color-scheme:dark;--bg:#101512;--panel:#19221d;--line:#2c3b32;--green:#a5f23d;--muted:#a8b5aa}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f3f6f3;font:16px/1.5 system-ui,Arial,sans-serif}
+main{width:min(900px,100% - 28px);margin:28px auto}.brand{font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--green);font-weight:800}
+h1{font-size:clamp(26px,5vw,38px);margin:8px 0}p{color:var(--muted);margin:6px 0 18px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px;margin:16px 0}
+.tabs{display:flex;gap:8px;flex-wrap:wrap}.tab,button{border:0;border-radius:10px;padding:12px 16px;font-weight:700;cursor:pointer}
+.tab{background:#26332b;color:#dce7de}.tab.active,button.primary{background:var(--green);color:#10170d}
+button.secondary{background:#2a382f;color:#fff}button:disabled{opacity:.45;cursor:not-allowed}
+label{display:block;font-size:13px;color:var(--muted);margin:14px 0 6px}
+input{width:100%;padding:13px;border-radius:10px;border:1px solid #425348;background:#0e1511;color:white;font-size:17px;letter-spacing:.08em}
+video{width:100%;max-height:65vh;background:#050806;border-radius:14px;object-fit:contain;margin-top:14px}
+.status{padding:10px 12px;border-radius:10px;background:#101812;color:#c7d6ca;margin-top:12px;font-size:14px}
+.code{font-size:24px;font-weight:800;letter-spacing:.16em;color:var(--green);word-break:break-all}
+.row{display:flex;gap:9px;flex-wrap:wrap;align-items:center}.row>*{flex:1}
+.note{font-size:13px;color:var(--muted)}.hidden{display:none!important}
+footer{font-size:12px;color:#829087;margin:20px 2px}
+</style>
+</head>
+<body>
+<main>
+  <div class="brand">Monitoramento residencial</div>
+  <h1>WebCam do computador</h1>
+  <p>Use o computador como câmera e acompanhe a transmissão pelo navegador do celular.</p>
+
+  <section class="panel">
+    <div class="tabs">
+      <button class="tab active" id="hostTab">Computador · Câmera</button>
+      <button class="tab" id="viewTab">Celular · Visualizar</button>
+    </div>
+
+    <div id="hostPanel">
+      <label for="hostCode">Código privado da conexão</label>
+      <div class="row">
+        <input id="hostCode" maxlength="12" autocomplete="off" aria-label="Código privado">
+        <button class="secondary" id="newCode">Gerar código</button>
+      </div>
+      <div class="row" style="margin-top:14px">
+        <button class="primary" id="startCamera">Ativar câmera</button>
+        <button class="secondary" id="stopCamera" disabled>Desativar</button>
+      </div>
+      <video id="localVideo" autoplay muted playsinline></video>
+      <div class="status" id="hostStatus">A câmera ainda não foi ativada.</div>
+      <p class="note">Mantenha esta página aberta e o computador ligado. O navegador solicitará permissão para usar a webcam.</p>
+    </div>
+
+    <div id="viewPanel" class="hidden">
+      <label for="viewCode">Digite o código mostrado no computador</label>
+      <input id="viewCode" maxlength="12" autocomplete="off" placeholder="Ex.: A7K9P2QX">
+      <button class="primary" id="connect" style="margin-top:14px;width:100%">Conectar à câmera</button>
+      <video id="remoteVideo" autoplay playsinline controls></video>
+      <div class="status" id="viewStatus">Aguardando conexão.</div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <strong>Como colocar para funcionar</strong>
+    <ol>
+      <li>Publique este arquivo em um endereço HTTPS (por exemplo, GitHub Pages) e abra o mesmo endereço no computador e no celular.</li>
+      <li>No computador, selecione <b>Computador · Câmera</b> e clique em <b>Ativar câmera</b>.</li>
+      <li>No celular, abra o mesmo endereço, selecione <b>Celular · Visualizar</b>, digite o código exibido no computador e conecte.</li>
+      <li>Deixe o computador ligado, conectado à internet e com esta página aberta.</li>
+    </ol>
+    <p class="note">A conexão usa WebRTC e um serviço público de sinalização PeerJS. Em algumas redes, roteadores/firewalls podem impedir a conexão porque esta versão não inclui um servidor TURN próprio.</p>
+  </section>
+  <footer>Privacidade: use um código difícil de adivinhar e compartilhe-o somente com pessoas autorizadas. Esta página não grava nem armazena vídeo.</footer>
+</main>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+let peer = null, cameraStream = null, activeCall = null;
+
+function randomCode(){
+  const chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes=new Uint8Array(8); crypto.getRandomValues(bytes);
+  return Array.from(bytes,b=>chars[b%chars.length]).join('');
+}
+function cleanCode(s){return s.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,12)}
+function status(id,msg){$(id).textContent=msg}
+function closePeer(){if(activeCall){activeCall.close();activeCall=null}if(peer){peer.destroy();peer=null}}
+function show(which){
+  const host=which==='host';
+  $('hostPanel').classList.toggle('hidden',!host);
+  $('viewPanel').classList.toggle('hidden',host);
+  $('hostTab').classList.toggle('active',host);
+  $('viewTab').classList.toggle('active',!host);
+}
+$('hostTab').onclick=()=>show('host');
+$('viewTab').onclick=()=>show('view');
+$('hostCode').value=randomCode();
+$('newCode').onclick=()=>{$('hostCode').value=randomCode();status('hostStatus','Novo código gerado. Ative novamente a câmera para aplicar.');};
+$('startCamera').onclick=async()=>{
+  const code=cleanCode($('hostCode').value);
+  if(code.length<6){status('hostStatus','Use um código com pelo menos 6 caracteres.');return}
+  try{
+    closePeer();
+    cameraStream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720},frameRate:{ideal:15,max:20}},audio:false});
+    $('localVideo').srcObject=cameraStream;
+    peer=new Peer('casa-cam-'+code,{debug:1});
+    peer.on('open',()=>{status('hostStatus','Câmera ativa. Código de acesso: '+code+'. Aguardando o celular.');$('startCamera').disabled=true;$('stopCamera').disabled=false;});
+    peer.on('call',call=>{if(activeCall)activeCall.close();activeCall=call;call.answer(cameraStream);call.on('close',()=>status('hostStatus','Celular desconectado. Aguardando nova conexão.'));call.on('error',e=>status('hostStatus','Falha na transmissão: '+e.message));status('hostStatus','Celular conectado: transmitindo vídeo.');});
+    peer.on('error',e=>status('hostStatus','Erro de conexão: '+e.type+'. Confira a internet e tente novamente.'));
+  }catch(e){status('hostStatus','Não foi possível ativar a câmera: '+e.message+'. Verifique a permissão do navegador.');}
+};
+$('stopCamera').onclick=()=>{
+  closePeer();
+  if(cameraStream){cameraStream.getTracks().forEach(t=>t.stop());cameraStream=null}
+  $('localVideo').srcObject=null;$('startCamera').disabled=false;$('stopCamera').disabled=true;
+  status('hostStatus','Câmera desativada.');
+};
+$('connect').onclick=()=>{
+  const code=cleanCode($('viewCode').value);
+  if(code.length<6){status('viewStatus','Digite o código exibido no computador.');return}
+  closePeer();$('remoteVideo').srcObject=null;
+  status('viewStatus','Procurando o computador…');
+  peer=new Peer({debug:1});
+  peer.on('open',()=>{
+    try{
+      activeCall=peer.call('casa-cam-'+code,new MediaStream());
+      if(!activeCall){status('viewStatus','Não foi possível iniciar a conexão.');return}
+      activeCall.on('stream',stream=>{$('remoteVideo').srcObject=stream;status('viewStatus','Conectado. Transmissão ao vivo.');});
+      activeCall.on('close',()=>status('viewStatus','A transmissão foi encerrada.'));
+      activeCall.on('error',e=>status('viewStatus','Erro na transmissão: '+e.message));
+      setTimeout(()=>{if(!$('remoteVideo').srcObject)status('viewStatus','Sem resposta. Confirme o código e se a câmera está ativa no computador.');},12000);
+    }catch(e){status('viewStatus','Falha ao conectar: '+e.message)}
+  });
+  peer.on('error',e=>status('viewStatus','Erro de conexão: '+e.type+'. Verifique a internet.'));
+};
+window.addEventListener('beforeunload',()=>{closePeer();if(cameraStream)cameraStream.getTracks().forEach(t=>t.stop())});
+</script>
+</body>
+</html>
